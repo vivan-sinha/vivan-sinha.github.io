@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Chicago for two</title>
+<meta name="theme-color" content="#fcfbf7">
+<style>
+*{box-sizing:border-box}
+body{margin:0;display:grid;min-height:100vh;min-height:100svh;place-items:center;padding:1.5rem;background:#fcfbf7;color:#193d3c;font:1rem/1.55 system-ui,sans-serif}
+main{max-width:26rem;text-align:center}svg{max-width:16rem;width:100%;height:auto}
+.brand{font-weight:700;color:#9a462f;letter-spacing:.14em;font-size:.875rem;text-transform:uppercase;margin-top:1.3rem}
+h1{font:normal clamp(2rem,6vw,2.6rem)/1.1 Georgia,serif;letter-spacing:-.035em;margin:.65rem auto 1rem;text-wrap:balance}
+p{max-width:22rem;margin:.8rem auto;color:#455d59;text-wrap:pretty}
+button{border:0;border-radius:999px;background:#175352;color:white;font:inherit;font-weight:600;padding:.7rem 1.25rem;margin:.7rem auto;cursor:pointer}
+</style>
+</head>
+<body>
+<main aria-live="polite">
+<svg viewBox="0 0 260 110" aria-hidden="true" fill="none" stroke="#1a5654" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+<circle cx="173" cy="55" r="34" fill="#f4ccab" stroke="none"/>
+<path d="M5 90h20V75h9V54h11v23h12V45h8V25h6v-9h8v9h6v30h9v35m-23-74V4m8 12V4M95 90h13V63h4v-8h6v-7h8v7h6v8h4v27h10V74h10v16m1 0h20l7-56h18l7 56h9V58h13v32h24m-70-56V21m16 13V21m-20 40 23 19m-24 0 24-19m-21-6 19-17m-18 0 18 17M37 90h34m-54 8h75m12 0h118M53 105h58m42 0h92"/>
+</svg>
+<div class="brand">Chicago for two</div>
+<h1 id="headline">Open the full trip link</h1>
+<p id="detail">Open the original link you received, including everything after the #.</p>
+<button type="button" hidden onclick="location.reload()">Try again</button>
+<noscript><p>Turn on JavaScript to open this trip.</p></noscript>
+</main>
+<script>
+(async function(){
+ const title=document.querySelector('#headline'),hint=document.querySelector('#detail'),retry=document.querySelector('button');
+ const fragment=location.hash.slice(1);
+ const refresh=()=>location.reload();
+ addEventListener('hashchange',refresh);
+ if(!/^[a-zA-Z0-9_-]{43}$/.test(fragment))return;
+ if(!globalThis.crypto?.subtle){
+  title.textContent='Open in your browser';
+  hint.textContent='Open the full link in Safari or Chrome to view the trip.';
+  return;
+ }
+ title.textContent='Opening your trip…';
+ hint.textContent='Just a moment while the map loads.';
+ try{
+  const raw=Uint8Array.from(atob(fragment.replace(/-/g,'+').replace(/_/g,'/')+'='),c=>c.charCodeAt(0));
+  const key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
+  async function readAsset(path){
+   // Keep the unlock fragment in this tab. Fetch only same-origin encrypted files.
+   const headers={Accept:'application/octet-stream'};
+   const resp=await fetch(path,{mode:'same-origin',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',headers});
+   if(!resp.ok||/text\/html/i.test(resp.headers.get('Content-Type')||''))throw Error('Trip file unavailable');
+   const data=new Uint8Array(await resp.arrayBuffer());
+   if(data.byteLength<29)throw Error('Invalid download');
+   return crypto.subtle.decrypt({name:'AES-GCM',iv:data.subarray(0,12),additionalData:new TextEncoder().encode(path)},key,data.subarray(12));
+  }
+  const html=new TextDecoder().decode(await readAsset('plan.bin'));
+  const photos=new Map();
+  function photo(path){
+   if(!photos.has(path)){
+    const job=readAsset(path).then(bytes=>URL.createObjectURL(new Blob([bytes],{type:'image/webp'})));
+    photos.set(path,job);
+    job.catch(()=>photos.delete(path));
+   }
+   return photos.get(path);
+  }
+  document.open();
+  window.tripPhoto=photo;
+  window.addEventListener('hashchange',refresh);
+  const watcher=new MutationObserver(()=>{
+   for(const img of document.querySelectorAll('img[data-trip-photo]')){
+    const path=img.dataset.tripPhoto;
+    img.removeAttribute('data-trip-photo');
+    photo(path).then(url=>img.src=url).catch(()=>{
+     if(img.isConnected)setTimeout(()=>photo(path).then(url=>img.src=url).catch(()=>{}),1500);
+    });
+   }
+  });
+  watcher.observe(document,{subtree:true,childList:true});
+  document.write(html);
+  document.close();
+ }catch(e){
+  if(e.name==='OperationError'){
+   title.textContent='Check the full trip link';
+   hint.textContent='Please reopen the original link. Make sure the whole address is included.';
+  }else{
+   title.textContent='The trip couldn’t load';
+   hint.textContent='The trip files didn’t arrive. Check your connection and try again.';
+   retry.hidden=false;
+  }
+ }
+})();
+</script>
+</body>
+</html>
